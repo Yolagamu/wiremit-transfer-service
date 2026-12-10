@@ -3,9 +3,9 @@ name: Java CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
   test:
@@ -31,11 +31,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: maven
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Make Maven Wrapper executable
+        run: chmod +x mvnw
 
       - name: Load database schema and sample data
         run: |
