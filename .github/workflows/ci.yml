@@ -1,0 +1,50 @@
+
+name: Java CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wiremit_db
+          POSTGRES_USER: wiremit_user
+          POSTGRES_PASSWORD: wiremit_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wiremit_user -d wiremit_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Load database schema and sample data
+        run: |
+          docker cp database/schema.sql $(docker ps -q --filter ancestor=postgres:17):/tmp/schema.sql
+          docker exec $(docker ps -q --filter ancestor=postgres:17) psql -U wiremit_user -d wiremit_db -f /tmp/schema.sql
+
+      - name: Run automated tests
+        run: ./mvnw -B test
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/wiremit_db
+          DB_USERNAME: wiremit_user
+          DB_PASSWORD: wiremit_password
