@@ -1,389 +1,223 @@
 # Wiremit Transfer Service
 
-A Java Spring Boot REST API for managing money transfers between customers and their recipients.
+## About the Project
 
-This project was developed as part of the Wiremit Graduate Trainee Engineering Practical Assessment. It demonstrates database design, REST API development, input validation, transfer fee calculation, automated testing, Docker containerisation, and continuous integration using GitHub Actions.
+This is a Java Spring Boot application developed for the Wiremit Graduate Trainee Engineering Practical Assessment. It provides REST API endpoints for creating and managing customer money transfers.
 
-## 1. Technologies Used
+The application uses PostgreSQL to store customer, recipient and transfer information. It validates transfer details, calculates transfer fees and controls which transfers can be cancelled.
 
-- **Java 21** – application programming language.
-- **Spring Boot** – REST API development.
-- **PostgreSQL 17** – relational database.
-- **Maven** – project build and dependency management.
-- **JUnit 5** – automated testing.
-- **Docker and Docker Compose** – application and database containerisation.
-- **GitHub Actions** – automated testing through a CI workflow.
+## Technologies Used
 
-## 2. Project Features
+- Java 21
+- Spring Boot
+- PostgreSQL 17
+- Maven
+- JUnit 5
+- Docker and Docker Compose
+- GitHub Actions
 
-The application supports the following functionality:
+## What the Application Does
 
-- Database tables for customers, recipients and transfers.
-- A customer can have multiple recipients.
-- A recipient must belong to the customer making the transfer.
-- Transfer amounts must be between $10 and $1,000.
-- A transfer fee of 3% is calculated, with a minimum fee of $2.
-- Transfers are saved with an initial status of `PENDING`.
-- Transfers can be retrieved using their ID.
-- Only pending transfers can be cancelled.
-- Customers can view their transfers, with an optional status filter.
-- A health endpoint checks whether the application can connect to the database.
+The application allows a customer to send money to a recipient registered under their account.
 
-## 3. Database Design
+It checks that the customer exists and that the selected recipient belongs to that customer before creating a transfer.
 
-The database is PostgreSQL and contains three tables:
+Each transfer must be between $10 and $1,000. The transfer fee is 3% of the amount, with a minimum charge of $2. The total is calculated by adding the fee to the transfer amount.
 
-### Customers
+New transfers are saved with a PENDING status. The application also supports retrieving transfers, cancelling pending transfers and viewing a customer's transfer history.
 
-Stores customer information:
+## Database
 
-- `id` – unique customer identifier.
-- `name` – customer's name.
-- `email` – customer's unique email address.
+PostgreSQL is used to store the application data. The database contains three related tables:
 
-### Recipients
+- **Customers:** Stores customer names and email addresses. Each customer has a unique ID and email address.
+- **Recipients:** Stores recipient names and the ID of the customer they belong to. A customer can have multiple recipients.
+- **Transfers:** Stores the customer, recipient, amount, fee, total, status and creation date of each transfer.
 
-Stores the recipients associated with customers:
+The database uses primary keys, foreign keys and check constraints to protect the data. A transfer must reference a valid customer and a recipient belonging to that same customer.
 
-- `id` – unique recipient identifier.
-- `customer_id` – identifies the customer who owns the recipient.
-- `name` – recipient's name.
+The database supports four transfer statuses: PENDING, PAID, FAILED and CANCELLED.
 
-A foreign key constraint ensures that a recipient belongs to an existing customer.
+The file `database/schema.sql` creates the tables and inserts sample records. It includes 3 customers, 4 recipients and 10 transfers with different statuses and creation dates.
 
-### Transfers
+## Transfer Fee Calculation
 
-Stores transfer information:
+The fee calculation is handled separately in the FeeCalculator class.
 
-- `id` – unique transfer identifier.
-- `customer_id` – customer making the transfer.
-- `recipient_id` – recipient receiving the transfer.
-- `amount` – amount being sent.
-- `fee` – calculated transfer fee.
-- `total` – amount plus fee.
-- `status` – current transfer status.
-- `created_at` – date and time the transfer was created.
+The fee is calculated as 3% of the transfer amount. If 3% is less than $2, the minimum fee of $2 is charged.
 
-The database uses foreign keys, unique constraints and check constraints to protect data integrity. It also ensures that a transfer's recipient belongs to the same customer making the transfer.
+The application uses Java BigDecimal for monetary calculations and rounds fees to two decimal places.
 
-### Transfer statuses
+The required fee calculations were tested:
 
-The application supports four statuses:
+- $10 transfer: $2 fee
+- $50 transfer: $2 fee
+- $66.67 transfer: $2 fee
+- $100 transfer: $3 fee
+- $1,000 transfer: $30 fee
 
-- `PENDING`
-- `PAID`
-- `FAILED`
-- `CANCELLED`
+Amounts below $10 and above $1,000 are rejected.
 
-### Sample database data
+## API Endpoints
 
-The `database/schema.sql` file creates the tables and inserts sample data consisting of:
+The application runs on port 8080.
 
-- 3 customers.
-- 4 recipients.
-- 10 transfers with different statuses and creation dates.
+Base URL: http://localhost:8080
 
-The sample data is loaded automatically when the PostgreSQL Docker volume is first initialised.
+**1. Health Check**
 
-## 4. Transfer Fee Calculation
+GET /health
 
-The fee is calculated as 3% of the transfer amount, subject to a minimum fee of $2.
+Checks whether the application is running and whether it can connect to PostgreSQL.
 
-**Formula:**
+A successful response indicates that the application is UP and the database is connected.
 
-`Fee = Maximum of (Amount × 0.03) or $2`
+**2. Create a Transfer**
 
-`Total = Amount + Fee`
+POST /transfers
 
-The application uses `BigDecimal` for monetary calculations and rounds fees to two decimal places using `HALF_UP`.
+Creates a new transfer.
 
-### Fee calculation test cases
+The request requires a customer ID, recipient ID and transfer amount.
 
-| Transfer amount | Expected fee |
-|---:|---:|
-| $10.00 | $2.00 |
-| $50.00 | $2.00 |
-| $66.67 | $2.00 |
-| $100.00 | $3.00 |
-| $1,000.00 | $30.00 |
+The application validates the customer, checks recipient ownership, calculates the fee and total, and saves the transfer with a PENDING status.
 
-Amounts below $10 or above $1,000 are rejected.
+A successful request returns HTTP 201 Created. Invalid transfer details return HTTP 400 Bad Request.
 
-## 5. REST API Endpoints
+**3. Retrieve a Transfer**
 
-The application runs on port `8080`.
+GET /transfers/{id}
 
-Base URL: `http://localhost:8080`
+Retrieves a transfer using its ID. If the transfer cannot be found, the application returns HTTP 404 Not Found.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Checks application and database connectivity. |
-| POST | `/transfers` | Creates a new transfer. |
-| GET | `/transfers/{id}` | Retrieves a transfer by its ID. |
-| PATCH | `/transfers/{id}/cancel` | Cancels a pending transfer. |
-| GET | `/customers/{id}/transfers` | Retrieves a customer's transfers. |
+**4. Cancel a Transfer**
 
-### A. Health check
+PATCH /transfers/{id}/cancel
 
-**Request:**
+Changes a transfer's status to CANCELLED if its current status is PENDING.
 
-`GET /health`
+A transfer that is not pending cannot be cancelled and returns HTTP 409 Conflict. If the transfer does not exist, the application returns HTTP 404 Not Found.
 
-Checks whether the application is running and can connect to PostgreSQL.
+**5. View Customer Transfers**
 
-A successful response:
+GET /customers/{id}/transfers
 
-```json
-{
-  "status": "UP",
-  "database": "connected"
-}
-```
+Retrieves the transfers belonging to a customer, with the newest transfers displayed first.
 
-### B. Create a transfer
+The endpoint also supports filtering by status. For example, `/customers/1/transfers?status=PENDING` retrieves pending transfers belonging to customer 1.
 
-**Request:**
+## SQL Queries
 
-`POST /transfers`
+The file `database/queries.sql` contains the three SQL queries required for the practical assessment.
 
-Example request body:
+The first query retrieves pending transfers that are older than one hour, including the customer and recipient names.
 
-```json
-{
-  "customerId": 1,
-  "recipientId": 1,
-  "amount": 100
-}
-```
+The second query calculates monthly transfer amounts and fees for each customer and orders the results by transfer amount.
 
-The application checks that:
+The third query identifies customers who have never made a transfer.
 
-- The customer exists.
-- The recipient exists and belongs to that customer.
-- The transfer amount is between $10 and $1,000.
+These queries can be executed against the PostgreSQL database after the Docker containers have started.
 
-It then calculates the fee and total, saves the transfer with a `PENDING` status, and returns the created transfer with HTTP `201 Created`.
+## Running the Application
 
-### C. Retrieve a transfer
+### Requirements
 
-**Request:**
+- Docker Desktop
+- Git, if cloning the repository
 
-`GET /transfers/{id}`
+### 1. Clone the Repository
 
-Retrieves a transfer using its ID.
+Clone the project from GitHub:
 
-If the transfer does not exist, the API returns HTTP `404 Not Found`.
+https://github.com/Yolagamu/wiremit-transfer-service
 
-### D. Cancel a transfer
+### 2. Open the Project
 
-**Request:**
+Open the cloned `wiremit-transfer-service` folder in a terminal.
 
-`PATCH /transfers/{id}/cancel`
+### 3. Configure Environment Variables
 
-A transfer can only be cancelled when its current status is `PENDING`.
+The project includes an `.env.example` file showing the environment variables used for the database and application configuration.
 
-- A pending transfer can be changed to `CANCELLED`.
-- A transfer that is not pending cannot be cancelled and returns HTTP `409 Conflict`.
-- A transfer that does not exist returns HTTP `404 Not Found`.
+Copy this file to `.env` and update the example password if you want to use a different database password.
 
-### E. Retrieve customer transfers
+The `.env` file is excluded from Git so that environment-specific passwords are not committed to the repository.
 
-**Request:**
+### 4. Start the Application
 
-`GET /customers/{id}/transfers`
-
-Returns the transfers belonging to a customer, ordered from newest to oldest.
-
-An optional status filter is supported.
-
-Example:
-
-`GET /customers/1/transfers?status=PENDING`
-
-This returns only pending transfers for customer 1.
-
-## 6. SQL Queries
-
-The SQL queries are available in `database/queries.sql`.
-
-Three queries are included:
-
-1. **Pending transfers older than one hour:** Retrieves pending transfers together with the customer and recipient names.
-2. **Monthly transfer totals:** Calculates monthly transfer amounts and fees per customer, ordered by transfer amount.
-3. **Customers who have never sent a transfer:** Identifies customers who do not have any transfer records.
-
-To execute the queries after starting the Docker containers, run:
-
-```powershell
-docker exec -it wiremit-postgres psql -U wiremit_user -d wiremit_db -f /docker-entrypoint-initdb.d/queries.sql
-```
-
-## 7. Running the Application with Docker
-
-### Prerequisites
-
-- Docker Desktop installed and running.
-- Git installed if cloning the repository.
-
-### Step 1: Clone the repository
-
-```powershell
-git clone https://github.com/Yolagamu/wiremit-transfer-service.git
-```
-
-### Step 2: Open the project folder
-
-```powershell
-cd wiremit-transfer-service
-```
-
-### Step 3: Configure environment variables
-
-An `.env.example` file is provided as a template.
-
-Copy it to `.env` and change the example database password before using the application in a real environment.
-
-The `.env` file is excluded from Git to avoid committing environment-specific secrets.
-
-### Step 4: Build and start the application
-
-```powershell
-docker compose up --build -d
-```
-
-Docker Compose starts:
-
-- PostgreSQL 17 database.
-- Spring Boot API.
+Run Docker Compose to build and start the application and PostgreSQL database.
 
 The API waits for the database health check before starting.
 
-### Step 5: Check the containers
+### 5. Check the Application
 
-```powershell
-docker compose ps
-```
+Open http://localhost:8080/health in a browser.
 
-Both services should be running.
+The response should indicate that the application is running and connected to the database.
 
-### Step 6: Check the application
+To check the running containers, use `docker compose ps`.
 
-Open the following address in a browser:
+### 6. Stop the Application
 
-`http://localhost:8080/health`
+Use `docker compose down` to stop the containers. This preserves the PostgreSQL data volume.
 
-A successful response should show that the application is up and the database is connected.
+## Automated Tests
 
-### Stop the application
+The project includes automated tests written using JUnit 5.
 
-```powershell
-docker compose down
-```
+The tests cover the required fee calculation examples, invalid transfer amounts, successful transfer creation, the health endpoint and application context loading.
 
-This stops the containers while preserving the PostgreSQL data volume.
+The fee calculator tests also check that amounts outside the permitted range are rejected.
 
-## 8. Running Automated Tests
+The local test run completed successfully with 11 tests, zero failures and zero errors.
 
-The project includes automated tests for fee calculations and API functionality.
+To run the tests on Windows, use the Maven Wrapper included in the project by running `.\mvnw.cmd test` from the project folder.
 
-To run the tests on Windows using PowerShell:
+## GitHub Actions
 
-```powershell
-.\mvnw.cmd test
-```
+The project includes a GitHub Actions workflow located at `.github/workflows/ci.yml`.
 
-The tests cover:
+The workflow runs when code is pushed to the main branch or when a pull request targets the main branch.
 
-- Transfer fee calculations for the required amounts.
-- Rejection of amounts outside the allowed range.
-- Successful transfer creation.
-- Rejection of an invalid transfer amount.
-- The health endpoint.
-- Application context loading.
+It checks out the repository, sets up Java 21, starts a PostgreSQL 17 service, loads the database schema and sample data, and runs the Maven tests.
 
-The completed local test run passed all 11 tests with zero failures.
+The workflow provides an automated way to check that the tests pass after code changes.
 
-## 9. Continuous Integration
+## Project Structure
 
-A GitHub Actions workflow is configured at:
+The main project files are organised as follows:
 
-`.github/workflows/ci.yml`
+- `.github/workflows/ci.yml` – GitHub Actions CI workflow.
+- `database/schema.sql` – database tables, constraints and sample data.
+- `database/queries.sql` – the three required SQL queries.
+- `src/main/java/com/wiremit/transfer/controller/` – REST API controllers.
+- `src/main/java/com/wiremit/transfer/dto/` – transfer request and response objects.
+- `src/main/java/com/wiremit/transfer/model/` – transfer model.
+- `src/main/java/com/wiremit/transfer/repository/` – database operations.
+- `src/main/java/com/wiremit/transfer/service/` – transfer and fee calculation logic.
+- `src/main/resources/application.properties` – application and database configuration.
+- `src/test/` – automated tests.
+- `Dockerfile` – instructions for building the API container.
+- `docker-compose.yml` – configuration for starting the API and database.
+- `.env.example` – example environment variables.
+- `pom.xml` – Maven dependencies and project configuration.
 
-The workflow runs automatically on pushes to the `main` branch and pull requests targeting `main`.
+## Design Decisions
 
-It:
+I used PostgreSQL because the application has related customer, recipient and transfer records that need to maintain data consistency.
 
-1. Checks out the repository.
-2. Sets up Java 21.
-3. Starts a PostgreSQL 17 service.
-4. Loads the database schema and sample data.
-5. Runs the Maven automated tests.
+I used a composite foreign key to ensure that a customer can only transfer money to a recipient registered under their own account.
 
-This helps verify that the application tests pass when changes are pushed to GitHub.
+I separated fee calculation from the transfer service so that the calculation could be tested independently.
 
-## 10. Main Project Structure
+I used BigDecimal for monetary values to avoid inaccuracies associated with floating-point calculations.
 
-```text
-wiremit-transfer-service/
-│
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-│
-├── database/
-│   ├── schema.sql
-│   └── queries.sql
-│
-├── src/
-│   ├── main/
-│   │   ├── java/
-│   │   │   └── com/wiremit/transfer/
-│   │   │       ├── controller/
-│   │   │       ├── dto/
-│   │   │       ├── model/
-│   │   │       ├── repository/
-│   │   │       ├── service/
-│   │   │       └── TransferServiceApplication.java
-│   │   │
-│   │   └── resources/
-│   │       └── application.properties
-│   │
-│   └── test/
-│       └── java/
-│           └── com/wiremit/transfer/
-│
-├── .env.example
-├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
-├── mvnw
-├── mvnw.cmd
-├── pom.xml
-└── README.md
-```
+Docker Compose allows the API and database to be started together without requiring PostgreSQL to be configured manually on another machine.
 
-## 11. Design Decisions and Possible Improvements
+## Possible Future Improvements
 
-### Design decisions
+The application could be extended with authentication and authorisation, pagination for transfer history, more integration tests, consistent error response formats, transaction concurrency handling and API documentation using Swagger.
 
-- PostgreSQL was used to store customers, recipients and transfers in related tables.
-- Foreign key constraints ensure that transfers reference valid customers and recipients.
-- A composite foreign key ensures that a customer cannot create a transfer to another customer's recipient.
-- `BigDecimal` was used for monetary values to avoid floating-point calculation inaccuracies.
-- The fee calculation was separated into a dedicated class to make it easier to test.
-- Docker Compose was used to start the API and database together.
-- GitHub Actions was configured to run automated tests whenever code is pushed or a pull request is opened.
+## GitHub Repository
 
-### Possible future improvements
-
-- Add authentication and authorisation.
-- Add pagination to customer transfer listings.
-- Add more integration tests for cancellation, missing transfers and recipient ownership validation.
-- Improve API error responses with consistent error messages.
-- Add transaction concurrency handling to prevent conflicting transfer updates.
-- Add API documentation using OpenAPI/Swagger.
-
-## 12. Repository
-
-GitHub: https://github.com/Yolagamu/wiremit-transfer-service
-
+https://github.com/Yolagamu/wiremit-transfer-service
