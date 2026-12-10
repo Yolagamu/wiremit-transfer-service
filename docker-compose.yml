@@ -1,0 +1,36 @@
+
+services:
+  database:
+    image: postgres:17
+    container_name: wiremit-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wiremit_db}
+      POSTGRES_USER: ${POSTGRES_USER:-wiremit_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wiremit_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wiremit_user} -d ${POSTGRES_DB:-wiremit_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: wiremit-api
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://database:5432/${POSTGRES_DB:-wiremit_db}
+      DB_USERNAME: ${POSTGRES_USER:-wiremit_user}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-wiremit_password}
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres_data:
